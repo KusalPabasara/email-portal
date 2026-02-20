@@ -1,0 +1,56 @@
+name: Deploy to VPS
+
+on:
+  push:
+    branches:
+      - master
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v3
+        with:
+          node-version: '18'
+
+      - name: Build client
+        run: |
+          cd client
+          npm install
+          npm run build
+
+      - name: Build server
+        run: |
+          cd server
+          npm install
+          npm run build
+
+      - name: Deploy to VPS
+        uses: appleboy/ssh-action@master
+        with:
+          host: \${{ secrets.VPS_HOST }}
+          username: \${{ secrets.VPS_USER }}
+          key: \${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            # Create project directory if it doesn't exist
+            mkdir -p /var/www/email-portal
+
+            # Stop the pm2 process
+            pm2 stop email-portal || true
+            
+            # Copy server files
+            rsync -avz --delete server/ /var/www/email-portal/server/
+            
+            # Copy client files
+            rsync -avz --delete client/dist/ /var/www/email-portal/client/
+            
+            # Install server dependencies
+            cd /var/www/email-portal/server
+            npm install --omit=dev
+
+            # Start the application with pm2
+            pm2 start npm --name "email-portal" -- start
